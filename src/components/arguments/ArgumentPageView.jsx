@@ -15,6 +15,7 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import { createDocument, getHTMLFromFragment } from '@tiptap/core'
 import { Fragment } from '@tiptap/pm/model'
 import { TextSelection } from '@tiptap/pm/state'
+import { useAuth } from '../../auth/AuthContext'
 import { baseNoteExtensions, handleNoteKeyDown } from '../NoteEditor'
 import { OUTLINE_GUARD_EVENT, OUTLINE_NODE } from '../../extensions/outlineHeading'
 import { classifyOutline } from '../../lib/outlineIds'
@@ -31,7 +32,7 @@ import {
 } from '../../lib/argumentPage'
 import { mergeDrafts } from '../../lib/argumentsMerge'
 import { isOwnEcho, rememberSent } from '../../lib/pageEcho'
-import { editorFlushSuppressed } from '../../lib/editorFlush'
+import { FLUSH_EDITORS_EVENT, editorFlushSuppressed } from '../../lib/editorFlush'
 import { indentSelection, outdentSelection, toggleOrCycleOrderedList } from '../../lib/noteEditorIndent'
 import { PageOutline } from './PageOutline'
 import { ScratchPane } from './ScratchPane'
@@ -139,6 +140,7 @@ export function ArgumentPageView({ args, scratchOpen, setScratchOpen, expanded }
 }
 
 function PageEditorForDraft({ args, draft, scratchOpen, setScratchOpen, expanded }) {
+  const { canEdit } = useAuth()
   const draftId = draft.id
   const argsRef = useRef(args)
   argsRef.current = args
@@ -253,6 +255,7 @@ function PageEditorForDraft({ args, draft, scratchOpen, setScratchOpen, expanded
       }),
     ],
     content: draftToPageHtml(draft),
+    editable: canEdit,
     onCreate: ({ editor: ed }) => refreshOutline(ed),
     onUpdate: ({ editor: ed, transaction }) => {
       refreshOutline(ed)
@@ -286,6 +289,11 @@ function PageEditorForDraft({ args, draft, scratchOpen, setScratchOpen, expanded
   })
   editorRef.current = editor
 
+  useEffect(() => {
+    if (!editor) return
+    editor.setEditable(canEdit)
+  }, [editor, canEdit])
+
   // Flush on blur / tab hide / unmount so nothing typed is lost.
   useEffect(() => {
     if (!editor) return undefined
@@ -298,11 +306,13 @@ function PageEditorForDraft({ args, draft, scratchOpen, setScratchOpen, expanded
     editor.on('blur', flushIfPending)
     document.addEventListener('visibilitychange', onHide)
     window.addEventListener('pagehide', flushIfPending)
+    window.addEventListener(FLUSH_EDITORS_EVENT, flushIfPending)
     return () => {
       flushIfPending()
       editor.off('blur', flushIfPending)
       document.removeEventListener('visibilitychange', onHide)
       window.removeEventListener('pagehide', flushIfPending)
+      window.removeEventListener(FLUSH_EDITORS_EVENT, flushIfPending)
     }
   }, [editor, emitNow])
 

@@ -1,0 +1,31 @@
+{
+  "name": "Case Prep · YUMC",
+  "short_name": "Case Prep",
+  "description": "Moot prep workspace: arguments, notes, and flashcards. Works offline on iPad after one Wi-Fi visit.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#e9eae4",
+  "theme_color": "#17565a",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

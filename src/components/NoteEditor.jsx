@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef } from 'react'
+import { useAuth } from '../auth/AuthContext'
 import { OutlineHeading } from '../extensions/outlineHeading'
 import { PageDocument } from '../extensions/pageDocument'
 import {
@@ -132,6 +133,8 @@ function applyIncoming(editor, html, skipping) {
  * schema and wipe custom guide markup when the user only opened Edit / Done.
  */
 export function NoteEditor({ html, onChange, editable = true, placeholder, lean = false }) {
+  const { canEdit } = useAuth()
+  const allowEdit = editable && canEdit
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
   const skipping = useRef(true)
@@ -151,7 +154,7 @@ export function NoteEditor({ html, onChange, editable = true, placeholder, lean 
     immediatelyRender: false,
     extensions: baseNoteExtensions({ placeholder }),
     content: html || '<p></p>',
-    editable,
+    editable: allowEdit,
     onUpdate: ({ editor: ed }) => {
       if (skipping.current) return
       const next = ed.getHTML()
@@ -169,6 +172,11 @@ export function NoteEditor({ html, onChange, editable = true, placeholder, lean 
   })
 
   editorRef.current = editor
+
+  useEffect(() => {
+    if (!editor) return
+    editor.setEditable(allowEdit)
+  }, [editor, allowEdit])
 
   useEffect(() => {
     if (!editor) return undefined

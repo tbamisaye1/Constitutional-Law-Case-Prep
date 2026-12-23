@@ -6,3 +6,7 @@ dist
 *.log
 .vercel
 backups/
+
+.env.backup.local
+.env.*.backup.local
+.env.api.backup.local

@@ -44,6 +44,9 @@ export function useArguments() {
   const [side, setSide] = useState('petitioner')
   const [draftsBySide, setDraftsBySide] = useState(initial.draftsBySide)
   const [activeDraftBySide, setActiveDraftBySide] = useState(initial.activeDraftBySide)
+  const [removedDraftIdsBySide, setRemovedDraftIdsBySide] = useState(
+    () => initial.removedDraftIdsBySide || { petitioner: [], respondent: [] }
+  )
   const [practiceLog, setPracticeLog] = useState(() => normalizePracticeLog(initial.practiceLog))
   const [activeSectionBySide, setActiveSectionBySide] = useState(initial.activeSectionBySide)
   const [activeFocusBySide, setActiveFocusBySide] = useState(initial.activeFocusBySide)
@@ -119,6 +122,7 @@ export function useArguments() {
     next = {
       draftsBySide,
       activeDraftBySide,
+      removedDraftIdsBySide,
       practiceLog,
       activeSectionBySide,
       activeFocusBySide,
@@ -147,7 +151,7 @@ export function useArguments() {
       return
     }
     persistContent()
-  }, [draftsBySide, activeDraftBySide, practiceLog])
+  }, [draftsBySide, activeDraftBySide, removedDraftIdsBySide, practiceLog])
 
   useEffect(() => {
     if (skipFirstWrite.current) return
@@ -162,6 +166,7 @@ export function useArguments() {
           {
             draftsBySide,
             activeDraftBySide,
+            removedDraftIdsBySide,
             practiceLog,
             activeSectionBySide,
             activeFocusBySide,
@@ -169,7 +174,14 @@ export function useArguments() {
           { immediate: true }
         )
       ),
-    [draftsBySide, activeDraftBySide, practiceLog, activeSectionBySide, activeFocusBySide]
+    [
+      draftsBySide,
+      activeDraftBySide,
+      removedDraftIdsBySide,
+      practiceLog,
+      activeSectionBySide,
+      activeFocusBySide,
+    ]
   )
 
   useEffect(() => {
@@ -180,6 +192,9 @@ export function useArguments() {
       applyingRemote.current = true
       setDraftsBySide(normalized.draftsBySide)
       setActiveDraftBySide(normalized.activeDraftBySide)
+      setRemovedDraftIdsBySide(
+        normalized.removedDraftIdsBySide || { petitioner: [], respondent: [] }
+      )
       setPracticeLog(normalizePracticeLog(normalized.practiceLog))
       // Keep outline focus local. Sync was re-applying an older activeFocus
       // (e.g. prong 3.2) on every pull and yanking the editor back mid-click.
@@ -199,18 +214,21 @@ export function useArguments() {
 
   const addDraft = useCallback(() => {
     const id = newId('draft')
+    // Keep seed notes empty so sync does not treat a brand-new draft as
+    // "contentful" and resurrect it after Delete (draftHasNotes threshold).
     const draft = {
       id,
       name: 'New draft',
-      notes: '<h2>New draft</h2><p>Scratch structure for this side.</p>',
-      sections: [
-        { id: newId('sec'), title: 'Opening theme', notes: '', prongs: [] },
-        { id: newId('sec'), title: 'First issue', notes: '', prongs: [] },
-      ],
+      notes: '',
+      sections: [{ id: newId('sec'), title: 'New section', notes: '', prongs: [] }],
     }
     setDraftsBySide((prev) => ({
       ...prev,
       [side]: [...(prev[side] || []), draft],
+    }))
+    setRemovedDraftIdsBySide((prev) => ({
+      ...prev,
+      [side]: (prev[side] || []).filter((removedId) => removedId !== id),
     }))
     setActiveDraftBySide((prev) => ({ ...prev, [side]: id }))
     setActiveFocusBySide((prev) => ({ ...prev, [side]: { type: 'side' } }))
@@ -247,6 +265,13 @@ export function useArguments() {
         if (list.length <= 1) return prev
         const next = list.filter((d) => d.id !== draftId)
         if (next.length === list.length) return prev
+        // Tombstone so a sync merge cannot resurrect this draft from Postgres
+        // (rescueContentfulDrafts used to bring "New draft" seed text back).
+        setRemovedDraftIdsBySide((removed) => {
+          const existing = removed[side] || []
+          if (existing.includes(draftId)) return removed
+          return { ...removed, [side]: [...existing, draftId] }
+        })
         setActiveDraftBySide((active) => {
           if (active[side] !== draftId) return active
           return { ...active, [side]: next[0].id }
@@ -297,6 +322,7 @@ export function useArguments() {
           const snapshot = {
             draftsBySide: nextDrafts,
             activeDraftBySide,
+            removedDraftIdsBySide,
             activeSectionBySide,
             activeFocusBySide,
           }
@@ -310,7 +336,14 @@ export function useArguments() {
         return nextDrafts
       })
     },
-    [side, activeDraftId, activeDraftBySide, activeSectionBySide, activeFocusBySide]
+    [
+      side,
+      activeDraftId,
+      activeDraftBySide,
+      removedDraftIdsBySide,
+      activeSectionBySide,
+      activeFocusBySide,
+    ]
   )
 
   const addSection = useCallback(() => {

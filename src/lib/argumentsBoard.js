@@ -25,6 +25,21 @@ function newId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
 }
 
+const SIDES = ['petitioner', 'respondent']
+
+/** Draft ids the user deleted; sync must not resurrect them from Postgres. */
+export function normalizeRemovedDraftIdsBySide(raw) {
+  const out = { petitioner: [], respondent: [] }
+  if (!raw || typeof raw !== 'object') return out
+  for (const side of SIDES) {
+    const list = raw[side]
+    out[side] = Array.isArray(list)
+      ? [...new Set(list.filter((id) => typeof id === 'string' && id))]
+      : []
+  }
+  return out
+}
+
 export function normalizeFocus(raw) {
   if (!raw || typeof raw !== 'object') return { type: 'side' }
   if (raw.type === 'joined') return { type: 'joined' }
@@ -500,9 +515,26 @@ export function normalizeArgumentsBoard(saved) {
 
   draftsBySide = applyBoardRemovedIds(draftsBySide, empty ? null : saved)
 
+  const removedDraftIdsBySide = normalizeRemovedDraftIdsBySide(
+    empty ? null : saved.removedDraftIdsBySide
+  )
+  // Drop tombstoned drafts that a pull still carried from Postgres.
+  for (const side of SIDES) {
+    const removed = new Set(removedDraftIdsBySide[side])
+    if (!removed.size) continue
+    draftsBySide[side] = (draftsBySide[side] || []).filter((d) => !removed.has(d.id))
+    if (
+      activeDraftBySide[side] &&
+      !(draftsBySide[side] || []).some((d) => d.id === activeDraftBySide[side])
+    ) {
+      activeDraftBySide[side] = draftsBySide[side][0]?.id || null
+    }
+  }
+
   return {
     draftsBySide,
     activeDraftBySide,
+    removedDraftIdsBySide,
     removedOutlineIdsByDraft: removedOutlineIdsByDraft(draftsBySide),
     practiceLog: normalizePracticeLog(empty ? null : saved.practiceLog),
     activeSectionBySide: {

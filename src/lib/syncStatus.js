@@ -33,6 +33,25 @@ export function describeSyncStatus(sync) {
     }
   }
 
+  const offline =
+    Boolean(sync.browserOffline) ||
+    (typeof navigator !== 'undefined' && navigator.onLine === false)
+
+  if (offline || sync.bootedFromCache) {
+    const pending = Number(sync.pending) || 0
+    const pendingBit =
+      pending > 0 || sync.pendingArguments
+        ? ' Queued edits will upload when you are back online.'
+        : ''
+    return {
+      tone: 'warn',
+      text: (
+        sync.error ||
+        'Offline - saved on this device. Sync when Wi-Fi returns.'
+      ).trim() + pendingBit,
+    }
+  }
+
   if (sync.status === 'error') {
     const err = String(sync.error || '')
     if (/log in/i.test(err)) {

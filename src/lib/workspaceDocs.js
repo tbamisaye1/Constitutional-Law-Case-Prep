@@ -143,6 +143,10 @@ export const WORKSPACE_DOCS = {
         draftsBySide: board.draftsBySide,
         activeDraftBySide: board.activeDraftBySide,
         practiceLog: board.practiceLog || [],
+        removedDraftIdsBySide: board.removedDraftIdsBySide || {
+          petitioner: [],
+          respondent: [],
+        },
         removedOutlineIdsByDraft: removedOutlineIdsByDraft(board.draftsBySide),
         // activeSectionBySide / activeFocusBySide stay browser-local. Syncing
         // them made devices fight over which prong was open (jumping back to
@@ -189,6 +193,7 @@ export const WORKSPACE_DOCS = {
         ...remote,
         draftsBySide: merged.draftsBySide,
         activeDraftBySide: merged.activeDraftBySide,
+        removedDraftIdsBySide: merged.removedDraftIdsBySide,
         practiceLog: merged.practiceLog,
         activeSectionBySide: local.activeSectionBySide,
         activeFocusBySide: local.activeFocusBySide,
@@ -201,6 +206,10 @@ export const WORKSPACE_DOCS = {
         return {
           draftsBySide: n.draftsBySide,
           activeDraftBySide: n.activeDraftBySide,
+          removedDraftIdsBySide: n.removedDraftIdsBySide || {
+            petitioner: [],
+            respondent: [],
+          },
           practiceLog: n.practiceLog || [],
         }
       }
@@ -481,6 +490,13 @@ export function hydrateWorkspaceDocFromRemote(kind, row, { forceRemote = false }
             ? data.cards
             : data
     writeJsonResilient(spec.storageKey, payload)
+  }
+  // Cards / facts / openings: align the in-memory library row with the hydrated
+  // board. Boot clears dirty afterward; without this, cardsBoard can keep a
+  // pre-boot merged deck (e.g. 436 = 170 + 266) while localStorage already has
+  // the server copy.
+  if (kind !== 'arguments' && forceRemote && typeof publishers[kind] === 'function') {
+    publishers[kind](data)
   }
   try {
     window.dispatchEvent(new CustomEvent(spec.event, { detail: data }))

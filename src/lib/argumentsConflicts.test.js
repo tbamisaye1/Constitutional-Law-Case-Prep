@@ -13,6 +13,9 @@ const {
   clearPendingConflicts,
   conflictLabel,
   conflictPreview,
+  describeConflictDiff,
+  isPhantomConflict,
+  plainTextForCompare,
   readPendingConflicts,
   recordConflicts,
   setBoardField,
@@ -59,6 +62,50 @@ describe('argumentsConflicts', () => {
   it('strips html for previews', () => {
     expect(conflictPreview('<p>Hello <strong>world</strong></p>')).toBe('Hello world')
     expect(conflictPreview('')).toBe('(empty)')
+  })
+
+  it('treats same words with different HTML as a phantom conflict', () => {
+    const local = '<p>Hello world</p>'
+    const remote = '<p>Hello&nbsp;world</p><p></p>'
+    expect(plainTextForCompare(local)).toBe(plainTextForCompare(remote))
+    expect(describeConflictDiff(local, remote).kind).toBe('markup-only')
+    expect(
+      isPhantomConflict({
+        path: '/x.notes',
+        field: 'notes',
+        local,
+        remote,
+      })
+    ).toBe(true)
+  })
+
+  it('does not record markup-only conflicts for the review UI', () => {
+    recordConflicts({
+      conflicts: [
+        {
+          path: '/petitioner/petitioner-main/s1/p1.notes',
+          field: 'notes',
+          local: '<p>Same words</p>',
+          remote: '<p>Same&nbsp;words</p>',
+          lost: '<p>Same words</p>',
+        },
+      ],
+      local: board,
+      remote: board,
+      merged: board,
+      at: 1,
+    })
+    expect(readPendingConflicts()).toBe(null)
+  })
+
+  it('names the first wording difference when text actually diverges', () => {
+    const diff = describeConflictDiff(
+      'In Youngstown the president wins.',
+      'In Youngstown the congress wins.'
+    )
+    expect(diff.kind).toBe('text')
+    expect(diff.localSnippet.toLowerCase()).toContain('president')
+    expect(diff.remoteSnippet.toLowerCase()).toContain('congress')
   })
 
   it('records and reads pending conflicts', () => {

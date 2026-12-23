@@ -67,6 +67,10 @@ import {
   formatSyncDiagnosticsReport,
   recordSyncDiagnostic,
 } from '../lib/syncDiagnostics'
+import {
+  hasUsableLocalWorkspaceCache,
+  isBrowserOffline,
+} from '../lib/offlineCache'
 
 const KEY = 'case-prep-library-v5'
 
@@ -309,6 +313,8 @@ let memory = {
   // screen so localStorage / leftover seed never flash before the DB wins.
   // When sync is off, ready immediately (local-only browser).
   workspaceReady: !WORKSPACE_ID,
+  // True when boot opened from localStorage because /sync failed (flight / iPad).
+  bootedFromCache: false,
 }
 
 function isArgumentsMetaKey(key) {
@@ -650,6 +656,7 @@ async function exchange(changes, sent, { keepalive = false } = {}) {
       lastSyncedAt: Date.now(),
       argumentsAckedAt,
       syncRejected: Array.isArray(response.rejected) ? response.rejected : [],
+      bootedFromCache: false,
     }
     emit()
     persistSoon()
@@ -1007,6 +1014,61 @@ function isWorkspaceDocMetaKey(key) {
 }
 
 /**
+ * Open editors from this device's last cache when /sync cannot run (flight /
+ * iPad airplane mode). Keeps prior dirty flags so reconnect can push.
+ *
+ * @param {object} priorMeta syncMeta from before the boot pull reset
+ * @param {string} reason Short cause for the banner / diagnostics
+ */
+function openWorkspaceFromLocalCache(priorMeta, reason) {
+  // Keep only the dirty flags that were already pending before the failed boot
+  // pull. Do NOT mark every local doc dirty: that made a clean offline open
+  // push Arguments with a stale base, which then tripped Conflicting changes
+  // on every tiny title edit when Wi-Fi returned.
+  const dirty = { ...(priorMeta?.dirty || {}) }
+  const cursor = Number(priorMeta?.cursor) || 0
+  const rows = { ...(priorMeta?.rows || {}) }
+
+  // Re-bind dedicated localStorage docs into the library store for the UI.
+  const nextStore = { ...memory.store }
+  for (const kind of allWorkspaceDocKinds()) {
+    const spec = WORKSPACE_DOCS[kind]
+    const localRows = workspaceDocRowsFromLocal(kind)
+    if (localRows[0]) nextStore[spec.collection] = localRows
+  }
+  const notebookLocal = notebookRowsFromLocal()
+  if (notebookLocal[0]) nextStore.notebook = notebookLocal
+
+  memory = {
+    ...memory,
+    store: {
+      ...nextStore,
+      syncMeta: { ...(nextStore.syncMeta || emptySyncMeta()), rows, dirty, cursor },
+    },
+    syncStatus: 'error',
+    syncError: reason,
+    bootedFromCache: true,
+  }
+  emit()
+  persistSoon()
+  markWorkspaceReady()
+  // Only re-dirty Arguments when this browser is genuinely ahead of the last
+  // acknowledged server board (real unsent edits), not on every offline boot.
+  if (markArgumentsDirtyIfLocalAhead()) {
+    void ensureArgumentsSaved('offline_boot_ahead')
+  }
+  recordSyncDiagnostic('boot_from_local_cache', {
+    reason: String(reason).slice(0, 160),
+    pending: pendingCount(memory.store.syncMeta),
+    offline: isBrowserOffline(),
+  })
+  window.clearTimeout(bootstrapRetryTimer)
+  bootstrapRetryTimer = window.setTimeout(() => {
+    void runSync({ forcePull: true, allowFollower: true })
+  }, SYNC_RETRY_MS)
+}
+
+/**
  * First sync after a page load: read the workspace, then offer local rows.
  *
  * Order matters on a browser that has never synced. Its store is full of seed
@@ -1018,6 +1080,9 @@ function isWorkspaceDocMetaKey(key) {
  * The UI stays on a boot screen until this finishes so editors never mount on
  * stale localStorage or invented seed boards. After ready, cache + heartbeat
  * pulls update in the background with no loading gate.
+ *
+ * Exception (iPad / flight): if the pull fails and this browser already holds a
+ * real cache, open from that cache and keep retrying in the background.
  */
 async function bootstrapSync() {
   if (memory.syncStatus === 'off') {
@@ -1035,7 +1100,13 @@ async function bootstrapSync() {
     // edit stamps Date.now(), which is newer than the server row, so without
     // this the boot pull skipped the server board and "forceRemote" hydrated
     // the stale local mirror instead (browser showed text Postgres no longer had).
+    // If the pull fails, openWorkspaceFromLocalCache restores prior dirty/cursor.
     const bootMeta = memory.store.syncMeta || emptySyncMeta()
+    const priorMeta = {
+      dirty: { ...(bootMeta.dirty || {}) },
+      cursor: Number(bootMeta.cursor) || 0,
+      rows: { ...(bootMeta.rows || {}) },
+    }
     const bootRows = { ...(bootMeta.rows || {}) }
     for (const key of Object.keys(bootRows)) {
       if (isWorkspaceDocMetaKey(key)) delete bootRows[key]
@@ -1053,6 +1124,15 @@ async function bootstrapSync() {
     // Pull-only. Nothing is pushed until after hydrate + dirty clear.
     const pulled = await exchange({}, {}, { keepalive: false })
     if (!pulled) {
+      if (hasUsableLocalWorkspaceCache()) {
+        openWorkspaceFromLocalCache(
+          priorMeta,
+          isBrowserOffline()
+            ? 'Offline - opening this device\'s last copy. Edits save here until Wi-Fi returns.'
+            : 'Database unreachable - opening this device\'s last copy. Sync will retry.'
+        )
+        return
+      }
       window.clearTimeout(bootstrapRetryTimer)
       bootstrapRetryTimer = window.setTimeout(() => {
         void bootstrapSync()
@@ -1102,6 +1182,7 @@ async function bootstrapSync() {
       ...(memory.store.syncMeta || emptySyncMeta()),
       dirty: {},
     })
+    memory = { ...memory, bootedFromCache: false }
     markWorkspaceReady()
     if (argumentsNeedUpload) {
       // Merged board is ahead of Postgres; dirty even if base seed races.
@@ -1462,10 +1543,19 @@ async function indexFileForAskAi(meta, blob, options = {}) {
     }
     askAiIndexCooldownUntil.set(meta.id, Date.now() + 60_000)
     const detail = (error?.message || '').trim()
+    const lower = detail.toLowerCase()
+    const faissCorrupt =
+      lower.includes('index.faiss') ||
+      lower.includes('ret == (size)') ||
+      lower.includes('read error') ||
+      lower.includes('temporarily unreadable')
+    const friendly = faissCorrupt
+      ? 'Ask AI search index on the server was briefly corrupted. The PDF is still readable here. Tap Retry Ask AI index.'
+      : detail
     const nextStore = {
       ...memory.store,
       filesMeta: memory.store.filesMeta.map((row) =>
-        row.id === meta.id ? { ...row, askAiIndexError: detail || 'index failed' } : row
+        row.id === meta.id ? { ...row, askAiIndexError: friendly || 'index failed' } : row
       ),
     }
     // Write the error flag directly. persistSoon → persistNow clears saveError
@@ -1473,7 +1563,7 @@ async function indexFileForAskAi(meta, blob, options = {}) {
     memory = {
       ...memory,
       store: nextStore,
-      saveError: `${meta.name} is readable, but Ask AI could not index it yet. ${detail}`.trim(),
+      saveError: `${meta.name} is readable, but Ask AI could not index it yet. ${friendly}`.trim(),
     }
     emit()
     writeJsonResilient(KEY, libraryCachePayload(nextStore))
@@ -1655,10 +1745,22 @@ if (typeof window !== 'undefined') {
       void runSync({ keepalive: true, allowFollower: true })
     }
   })
-  // Coming back online is the common case for a laptop that was shut, so retry
-  // straight away rather than waiting out the retry timer.
+  // Coming back online (flight lands, iPad leaves airplane mode): flush queued
+  // edits and pull, instead of waiting out the retry timer.
   window.addEventListener('online', () => {
+    window.clearTimeout(bootstrapRetryTimer)
+    window.clearTimeout(syncTimer)
     void runSync({ forcePull: true, allowFollower: true })
+  })
+  window.addEventListener('offline', () => {
+    if (memory.syncStatus === 'off' || !syncBootstrapDone) return
+    memory = {
+      ...memory,
+      syncStatus: 'error',
+      syncError:
+        'Offline - edits save on this device and will sync when Wi-Fi returns.',
+    }
+    emit()
   })
   // Password gate just cleared: push anything that queued while view-only.
   window.addEventListener('case-prep-editor-unlocked', () => {
@@ -2606,6 +2708,8 @@ export function useCaseLibrary() {
       rejected: snap.syncRejected || [],
       workspaceId: WORKSPACE_ID,
       canEdit: editorCanWrite(),
+      bootedFromCache: Boolean(snap.bootedFromCache),
+      browserOffline: isBrowserOffline(),
     },
     syncNow: () => {
       flushWorkspaceDocSaves()

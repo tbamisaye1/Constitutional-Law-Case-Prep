@@ -62,20 +62,39 @@
   max-height: calc(100vh - 90px);
   border-right: 1px solid var(--rule);
   background: var(--paper);
+  min-width: 220px;
+  max-width: min(1400px, 78vw);
 }
 
 .argpage-outline-resize {
   position: absolute;
-  right: -4px;
+  right: -5px;
   top: 0;
   bottom: 0;
-  width: 8px;
+  width: 10px;
   cursor: col-resize;
   z-index: 2;
+  touch-action: none;
 }
 
-.argpage-outline-resize:hover {
+.argpage-outline-resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  background: transparent;
+}
+
+.argpage-outline-resize:hover,
+.argpage-outline-resize:focus-visible {
   background: var(--gold-soft);
+}
+
+.argpage-outline-resize:hover::after,
+.argpage-outline-resize:focus-visible::after {
+  background: var(--gold);
 }
 
 .argpage-outline {
@@ -464,7 +483,9 @@
   margin-bottom: 8px;
 }
 
-@media (max-width: 1100px) {
+/* Only stack on phones. Laptops with the side rail are often under 1100px of
+   main content; that used to hide the resize handle and freeze outline width. */
+@media (max-width: 720px) {
   .argpage,
   .argpage.has-scratch {
     grid-template-columns: minmax(0, 1fr);
@@ -477,6 +498,7 @@
     border: 0;
     border-bottom: 1px solid var(--rule);
     width: auto !important;
+    max-width: none;
   }
 
   .argpage-outline-resize {
@@ -488,86 +510,7 @@
   }
 }
 
-/* Scratch per piece ------------------------------------------------------ */
-
-.argpage-scratch-picker {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 12px 8px;
-}
-
-.argpage-scratch-select {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--rule);
-  background: var(--paper-3);
-  color: var(--ink);
-  font: inherit;
-  font-size: 14px;
-}
-
-.argpage-scratch-follow {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--ink-3);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.argpage-scratch-all {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  padding-bottom: 30vh;
-}
-
-.argpage-scratch-block {
-  border-top: 1px solid var(--rule);
-}
-
-.argpage-scratch-block-head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0;
-  padding: 8px 12px 0;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.argpage-scratch-block-head.is-prong {
-  padding-left: 22px;
-}
-
-.argpage-scratch-block-head.is-point {
-  padding-left: 32px;
-  font-weight: 500;
-}
-
-.argpage-scratch-block-head button {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  font: inherit;
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-}
-
-.argpage-scratch-block-head .argpage-scratch-jump {
-  color: var(--ink-3);
-}
-
-.argpage-scratch-all .note-prose {
-  min-height: 0;
-  padding: 4px 14px 10px;
-}
+/* Practice log ----------------------------------------------------------- */
 
 .args-practice-log {
   margin: 0 0 14px;
@@ -753,3 +696,255 @@
 }
 
 /* Conflict review -------------------------------------------------------- */
+
+.args-conflict-review {
+  margin: 0 0 14px;
+  border: 1px solid color-mix(in srgb, var(--two) 40%, var(--rule-soft));
+  background: var(--paper-2);
+  border-radius: 2px;
+  box-shadow: inset 3px 0 0 var(--two);
+}
+
+.args-conflict-review-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--rule-soft);
+  background: var(--two-soft);
+}
+
+.args-conflict-review-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--two);
+}
+
+.args-conflict-review-head p {
+  margin: 5px 0 0;
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  max-width: 56ch;
+}
+
+.args-conflict-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.args-conflict-list {
+  list-style: none;
+  margin: 0;
+  padding: 12px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.args-conflict-card {
+  border: 1px solid var(--rule);
+  background: var(--paper-3);
+}
+
+.args-conflict-card-label {
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.args-conflict-diff-summary {
+  margin: 0;
+  padding: 8px 12px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--two);
+}
+
+.args-conflict-diff-snips {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  padding: 8px 12px 0;
+}
+
+.args-conflict-snip-label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin-bottom: 4px;
+}
+
+.args-conflict-snip {
+  margin: 0 8px 0 0;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  background: color-mix(in srgb, var(--gold) 18%, var(--paper-3));
+  border: 1px solid var(--rule-soft);
+  max-height: 96px;
+  overflow: auto;
+}
+
+.args-conflict-diff-snips > div:last-child .args-conflict-snip {
+  margin-right: 0;
+  margin-left: 8px;
+}
+
+.args-conflict-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+}
+
+.args-conflict-col {
+  padding: 10px 12px;
+  min-width: 0;
+}
+
+.args-conflict-col + .args-conflict-col {
+  border-left: 1px solid var(--rule-soft);
+}
+
+.args-conflict-col.is-chosen {
+  background: color-mix(in srgb, var(--gold) 12%, var(--paper-3));
+}
+
+.args-conflict-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.args-conflict-col-head span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.args-conflict-preview {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow: auto;
+  color: var(--ink);
+}
+
+@media (max-width: 720px) {
+  .args-practice-form,
+  .args-conflict-cols,
+  .args-conflict-diff-snips {
+    grid-template-columns: 1fr;
+  }
+
+  .args-conflict-col + .args-conflict-col {
+    border-left: 0;
+    border-top: 1px solid var(--rule-soft);
+  }
+
+  .args-conflict-snip,
+  .args-conflict-diff-snips > div:last-child .args-conflict-snip {
+    margin-left: 0;
+    margin-right: 0;
+    margin-bottom: 8px;
+  }
+}
+
+/* Scratch per piece ------------------------------------------------------ */
+
+.argpage-scratch-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+}
+
+.argpage-scratch-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  background: var(--paper-3);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.argpage-scratch-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.argpage-scratch-all {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 30vh;
+}
+
+.argpage-scratch-block {
+  border-top: 1px solid var(--rule);
+}
+
+.argpage-scratch-block-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.argpage-scratch-block-head.is-prong {
+  padding-left: 22px;
+}
+
+.argpage-scratch-block-head.is-point {
+  padding-left: 32px;
+  font-weight: 500;
+}
+
+.argpage-scratch-block-head button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.argpage-scratch-block-head .argpage-scratch-jump {
+  color: var(--ink-3);
+}
+
+.argpage-scratch-all .note-prose {
+  min-height: 0;
+  padding: 4px 14px 10px;
+}

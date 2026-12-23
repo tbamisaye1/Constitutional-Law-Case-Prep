@@ -39,21 +39,81 @@ export function conflictLabel(conflict, board) {
   return `${side} · ${draftName} · ${field}`
 }
 
-/** Plain text for comparing rich or plain conflict values. */
-export function conflictPreview(value, { max = 480 } = {}) {
-  const raw = String(value ?? '')
-  const text = raw
+/** Strip HTML/entities so two TipTap saves of the same words compare equal. */
+export function plainTextForCompare(value) {
+  return String(value ?? '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, '\n')
     .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
-    .replace(/\n{3,}/g, '\n\n')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\s+/g, ' ')
     .trim()
-  if (!text) return '(empty)'
-  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+/** Plain text for comparing rich or plain conflict values. */
+export function conflictPreview(value, { max = 480 } = {}) {
+  const display = plainTextForCompare(value)
+  if (!display) return '(empty)'
+  return display.length > max ? `${display.slice(0, max)}…` : display
+}
+
+/**
+ * Explain why two conflict sides look the same or where they first diverge.
+ * Used so the pink panel never shows two identical-looking walls of text
+ * with no hint of what actually differs.
+ */
+export function describeConflictDiff(local, remote) {
+  const rawLocal = String(local ?? '')
+  const rawRemote = String(remote ?? '')
+  if (rawLocal === rawRemote) {
+    return {
+      kind: 'identical',
+      summary: 'No real difference (same stored text). Safe to keep either.',
+      firstDiffAt: -1,
+      localSnippet: '',
+      remoteSnippet: '',
+    }
+  }
+  const plainLocal = plainTextForCompare(local)
+  const plainRemote = plainTextForCompare(remote)
+  if (plainLocal === plainRemote) {
+    return {
+      kind: 'markup-only',
+      summary:
+        'Same words. Only formatting, HTML tags, or invisible whitespace differs. Keeping either keeps your wording.',
+      firstDiffAt: -1,
+      localSnippet: '',
+      remoteSnippet: '',
+    }
+  }
+  let i = 0
+  const limit = Math.min(plainLocal.length, plainRemote.length)
+  while (i < limit && plainLocal[i] === plainRemote[i]) i += 1
+  const around = (text, at) => {
+    const start = Math.max(0, at - 28)
+    const end = Math.min(text.length, at + 36)
+    const slice = text.slice(start, end)
+    return `${start > 0 ? '…' : ''}${slice}${end < text.length ? '…' : ''}`
+  }
+  return {
+    kind: 'text',
+    summary: `Wording differs starting around character ${i + 1}.`,
+    firstDiffAt: i,
+    localSnippet: around(plainLocal, i),
+    remoteSnippet: around(plainRemote, i),
+  }
+}
+
+/** True when a conflict should not bother the user (same words / empty). */
+export function isPhantomConflict(conflict) {
+  if (!conflict) return true
+  const kind = describeConflictDiff(conflict.local, conflict.remote).kind
+  return kind === 'identical' || kind === 'markup-only'
 }
 
 export function readPendingConflicts() {
@@ -93,9 +153,16 @@ export function recordConflicts({ conflicts, local, remote, merged, at = Date.no
     clearPendingConflicts()
     return null
   }
+  // Drop markup-only / identical pairs so the pink panel never shows two
+  // walls of text that look the same with no visible difference.
+  const real = conflicts.filter((c) => !isPhantomConflict(c))
+  if (!real.length) {
+    clearPendingConflicts()
+    return null
+  }
   const payload = {
     at,
-    conflicts: conflicts.map((c) => ({
+    conflicts: real.map((c) => ({
       path: c.path,
       field: c.field,
       local: c.local,

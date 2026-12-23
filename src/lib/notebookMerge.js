@@ -53,6 +53,62 @@ function sectionHasPages(pagesBySection, sectionId) {
 }
 
 /**
+ * Duplicate ids across different parents break react-arborist selection
+ * (two rows highlight, pages look "muddled"). Keep the first occurrence;
+ * drop later empty copies. If a later copy somehow has exclusive pages,
+ * give it a fresh id instead of sharing.
+ */
+export function dedupeNotebookTreeIds(tree, pagesBySection = {}) {
+  const pages = { ...(pagesBySection || {}) }
+  const seen = new Set()
+  let seq = 0
+
+  function freshId(kind) {
+    seq += 1
+    const prefix = kind === 'group' ? 'grp' : 'sec'
+    return `${prefix}-dedupe-${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 7)}`
+  }
+
+  function walk(nodes) {
+    const out = []
+    for (const node of nodes || []) {
+      if (!node || typeof node !== 'object') continue
+      let next = { ...node }
+      if (Array.isArray(next.children)) {
+        next = { ...next, children: walk(next.children) }
+      }
+      const id = next.id
+      if (typeof id !== 'string' || !id) {
+        out.push(next)
+        continue
+      }
+      if (!seen.has(id)) {
+        seen.add(id)
+        out.push(next)
+        continue
+      }
+      // Second+ node with this id. Page bags belong to the first section;
+      // looking them up here would wrongly "rescue" empty ghosts.
+      if (next.kind === 'section') continue
+      if (next.kind === 'group' && !(next.children || []).length) continue
+      // Non-empty duplicate group: keep children under a fresh group id.
+      const newId = freshId('group')
+      next = { ...next, id: newId }
+      seen.add(newId)
+      out.push(next)
+    }
+    return out
+  }
+
+  const nextTree = walk(tree || [])
+  const kept = indexTree(nextTree)
+  for (const sectionId of Object.keys(pages)) {
+    if (!kept.has(sectionId)) delete pages[sectionId]
+  }
+  return { tree: nextTree, pagesBySection: pages }
+}
+
+/**
  * @param {{ tree?: object[], pagesBySection?: Record<string, object[]> }} primary
  * @param {{ tree?: object[], pagesBySection?: Record<string, object[]> }} secondary
  */
@@ -104,5 +160,5 @@ export function mergeNotebookSnapshots(primary, secondary) {
     if (!keptIds.has(sectionId)) delete pagesBySection[sectionId]
   }
 
-  return { tree, pagesBySection }
+  return dedupeNotebookTreeIds(tree, pagesBySection)
 }

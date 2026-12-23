@@ -75,7 +75,7 @@ function EntryFields({ draft, onChange, idPrefix }) {
  * Entries sync with the Arguments board across devices.
  */
 export function PracticeLog({ entries, side, canEdit = true, onAdd, onUpdate, onRemove }) {
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   const [argued, setArgued] = useState('')
   const [feedback, setFeedback] = useState('')
   const [from, setFrom] = useState('')

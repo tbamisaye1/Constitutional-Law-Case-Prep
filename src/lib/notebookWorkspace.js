@@ -10,7 +10,7 @@
 import { NOTEBOOK_STORAGE_KEY } from './articleTakeaways'
 import { writeJson, readJson } from './persist'
 import { SEED_PAGES, SEED_TREE } from '../data/notebookSeed'
-import { mergeNotebookSnapshots } from './notebookMerge'
+import { dedupeNotebookTreeIds, mergeNotebookSnapshots } from './notebookMerge'
 import { snapshotDocRevision } from './docRevisions'
 
 export const NOTEBOOK_ROW_ID = 'main'
@@ -59,10 +59,11 @@ let notebookSaveTimer = 0
 let pendingNotebookSave = null
 
 function writeNotebookSnapshotNow(tree, pagesBySection) {
-  const payload = { tree, pagesBySection }
+  const cleaned = dedupeNotebookTreeIds(tree, pagesBySection)
+  const payload = { tree: cleaned.tree, pagesBySection: cleaned.pagesBySection }
   writeJson(NOTEBOOK_STORAGE_KEY, payload)
   if (typeof syncPublisher === 'function') {
-    syncPublisher(tree, pagesBySection)
+    syncPublisher(cleaned.tree, cleaned.pagesBySection)
   }
 }
 

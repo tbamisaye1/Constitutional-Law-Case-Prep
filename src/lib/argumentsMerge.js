@@ -19,6 +19,7 @@
  */
 
 import { normalizePracticeLog } from './argumentsBoard'
+import { plainTextForCompare } from './argumentsConflicts'
 import { mergePieceScratch } from './pieceScratch'
 
 const SIDES = ['petitioner', 'respondent']
@@ -61,13 +62,65 @@ function deepSame(a, b) {
 }
 
 /**
+ * True when the two strings look like the same edit mid-keystroke
+ * (Congressoina vs Congressional). Used for title / name fields so a sync
+ * heartbeat does not pop Conflicting changes while you type.
+ *
+ * Covers both prefix growth ("Category" → "Category 3") and a short divergent
+ * suffix after a long shared stem (typo / unfinished word).
+ */
+export function isTypingProgress(a, b) {
+  const sa = String(a ?? '')
+  const sb = String(b ?? '')
+  if (!sa || !sb) return false
+  if (sa === sb) return true
+  if (sa.startsWith(sb) || sb.startsWith(sa)) return true
+  let i = 0
+  const min = Math.min(sa.length, sb.length)
+  while (i < min && sa[i] === sb[i]) i += 1
+  // Need a real shared stem so unrelated titles do not auto-merge.
+  if (i < 8) return false
+  const tailA = sa.length - i
+  const tailB = sb.length - i
+  return tailA <= 12 && tailB <= 12
+}
+
+/**
  * Merge one scalar.
  * @returns {{value: any, conflict: boolean}}
  */
-export function mergeScalar(base, local, remote, { prefer = 'remote' } = {}) {
+export function mergeScalar(
+  base,
+  local,
+  remote,
+  { prefer = 'remote', resolveTypingProgress = false, comparePlainText = false } = {}
+) {
   if (same(local, remote)) return { value: remote ?? local, conflict: false }
+  // TipTap often re-saves the same words with different HTML / &nbsp; / empty
+  // paragraphs. That used to open Conflicting changes with two identical previews.
+  if (comparePlainText && plainTextForCompare(local) === plainTextForCompare(remote)) {
+    return { value: prefer === 'local' ? local : remote, conflict: false }
+  }
   if (same(local, base)) return { value: remote, conflict: false }
   if (same(remote, base)) return { value: local, conflict: false }
+  if (
+    comparePlainText &&
+    plainTextForCompare(local) === plainTextForCompare(base)
+  ) {
+    return { value: remote, conflict: false }
+  }
+  if (
+    comparePlainText &&
+    plainTextForCompare(remote) === plainTextForCompare(base)
+  ) {
+    return { value: local, conflict: false }
+  }
+  // Mid-type title: keep the longer string, no conflict UI.
+  if (resolveTypingProgress && isTypingProgress(local, remote)) {
+    const sa = String(local ?? '')
+    const sb = String(remote ?? '')
+    return { value: sa.length >= sb.length ? local : remote, conflict: false }
+  }
   return { value: prefer === 'local' ? local : remote, conflict: true }
 }
 
@@ -162,7 +215,18 @@ function mergeList(baseList, localList, remoteList, mergeItem, changedFrom, path
 function mergeFields(fields, base, local, remote, path, conflicts, opts) {
   const out = { ...remote }
   for (const field of fields) {
-    const { value, conflict } = mergeScalar(base?.[field], local?.[field], remote?.[field], opts)
+    let fieldOpts = opts
+    if (field === 'title' || field === 'name') {
+      fieldOpts = { ...opts, resolveTypingProgress: true }
+    } else if (RICH_FIELDS.has(field)) {
+      fieldOpts = { ...opts, comparePlainText: true }
+    }
+    const { value, conflict } = mergeScalar(
+      base?.[field],
+      local?.[field],
+      remote?.[field],
+      fieldOpts
+    )
     if (value === undefined) delete out[field]
     else out[field] = value
     if (conflict) {
@@ -217,17 +281,30 @@ export function draftHasNotes(draft) {
 /**
  * Re-add drafts that still have notes when a wipe-style merge dropped them.
  * Empty stubs stay gone so intentional trash of blank chips still works.
+ * Tombstoned ids (user hit Delete) stay gone even when they still have notes.
  */
-function rescueContentfulDrafts(merged, localList, remoteList) {
+function rescueContentfulDrafts(merged, localList, remoteList, removedIds = new Set()) {
   const seen = new Set(ids(merged))
   const out = [...(merged || [])]
   for (const draft of [...(remoteList || []), ...(localList || [])]) {
     if (!draft || typeof draft.id !== 'string' || seen.has(draft.id)) continue
+    if (removedIds.has(draft.id)) continue
     if (!draftHasNotes(draft)) continue
     seen.add(draft.id)
     out.push(draft)
   }
   return out
+}
+
+function mergeRemovedDraftIds(baseList, localList, remoteList, keptIds) {
+  const removed = new Set([
+    ...(baseList || []),
+    ...(localList || []),
+    ...(remoteList || []),
+  ])
+  // Still present on the merged board → not deleted (undo / re-add).
+  for (const id of keptIds) removed.delete(id)
+  return [...removed]
 }
 
 function mergeProng(base, local, remote, path, conflicts, opts) {
@@ -356,9 +433,15 @@ export function mergeArgumentsBoards(base, local, remote, { now = Date.now() } =
   if (!base || !local) return { board: remote, conflicts: [] }
   const conflicts = []
   const draftsBySide = {}
+  const removedDraftIdsBySide = {}
   for (const side of SIDES) {
     const localList = local.draftsBySide?.[side]
     const remoteList = remote.draftsBySide?.[side]
+    const removed = new Set([
+      ...(base?.removedDraftIdsBySide?.[side] || []),
+      ...(local?.removedDraftIdsBySide?.[side] || []),
+      ...(remote?.removedDraftIdsBySide?.[side] || []),
+    ])
     const merged = mergeList(
       base.draftsBySide?.[side],
       localList,
@@ -367,16 +450,24 @@ export function mergeArgumentsBoards(base, local, remote, { now = Date.now() } =
       draftChanged,
       `/${side}`,
       conflicts
-    )
-    const rescued = rescueContentfulDrafts(merged, localList, remoteList)
+    ).filter((draft) => draft && !removed.has(draft.id))
+    const rescued = rescueContentfulDrafts(merged, localList, remoteList, removed)
     draftsBySide[side] = rescued.map((draft) => {
       const stashed = stashConflicts({ ...draft, __side: side }, conflicts, now)
       delete stashed.__side
       return stashed
     })
     if (!draftsBySide[side].length) {
-      draftsBySide[side] = remoteList || localList || []
+      draftsBySide[side] = (remoteList || localList || []).filter(
+        (draft) => draft && !removed.has(draft.id)
+      )
     }
+    removedDraftIdsBySide[side] = mergeRemovedDraftIds(
+      base?.removedDraftIdsBySide?.[side],
+      local?.removedDraftIdsBySide?.[side],
+      remote?.removedDraftIdsBySide?.[side],
+      ids(draftsBySide[side])
+    )
   }
   const activeDraftBySide = {}
   for (const side of SIDES) {
@@ -390,6 +481,7 @@ export function mergeArgumentsBoards(base, local, remote, { now = Date.now() } =
       ...remote,
       draftsBySide,
       activeDraftBySide,
+      removedDraftIdsBySide,
       practiceLog: mergePracticeLogs(base?.practiceLog, local?.practiceLog, remote?.practiceLog),
     },
     conflicts,
@@ -401,6 +493,10 @@ export function boardContent(board) {
   return {
     draftsBySide: board?.draftsBySide || { petitioner: [], respondent: [] },
     activeDraftBySide: board?.activeDraftBySide || {},
+    removedDraftIdsBySide: board?.removedDraftIdsBySide || {
+      petitioner: [],
+      respondent: [],
+    },
     practiceLog: normalizePracticeLog(board?.practiceLog),
   }
 }

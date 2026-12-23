@@ -2,14 +2,24 @@ import { useEffect, useRef, useState } from 'react'
 import { GripVertical, Plus, Trash2 } from 'lucide-react'
 
 const WIDTH_KEY = 'case-prep-args-outline-width'
-const DEFAULT_W = 260
+const DEFAULT_W = 300
 const MIN_W = 220
-const MAX_W = 520
+
+/** Cap at most of the workspace so the outline can take most of the row. */
+function maxWidth() {
+  if (typeof window === 'undefined') return 1200
+  return Math.max(MIN_W + 80, Math.min(1400, Math.floor(window.innerWidth * 0.78)))
+}
+
+function clampWidth(n) {
+  const max = maxWidth()
+  if (!Number.isFinite(n)) return DEFAULT_W
+  return Math.max(MIN_W, Math.min(max, n))
+}
 
 function readWidth() {
   try {
-    const n = Number(localStorage.getItem(WIDTH_KEY))
-    return Number.isFinite(n) && n >= MIN_W && n <= MAX_W ? n : DEFAULT_W
+    return clampWidth(Number(localStorage.getItem(WIDTH_KEY)))
   } catch {
     return DEFAULT_W
   }
@@ -44,11 +54,12 @@ export function PageOutline({ args, outline, activeId, onJump, onMove, canMove, 
 
   function startResize(event) {
     event.preventDefault()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
     resizing.current = { x: event.clientX, w: width }
     const move = (e) => {
       if (!resizing.current) return
       const next = resizing.current.w + (e.clientX - resizing.current.x)
-      setWidth(Math.max(MIN_W, Math.min(MAX_W, next)))
+      setWidth(clampWidth(next))
     }
     const up = () => {
       resizing.current = null

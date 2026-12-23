@@ -16,7 +16,9 @@ import { SyncBanner } from '../components/SyncBanner'
 import { useArguments } from '../hooks/useArguments'
 import { notePreview } from '../lib/argumentNotes'
 import { ArgumentPageView } from '../components/arguments/ArgumentPageView'
+import { ConflictReview } from '../components/arguments/ConflictReview'
 import { PracticeLog } from '../components/arguments/PracticeLog'
+import { useAuth } from '../auth/AuthContext'
 import { useAiUi } from '../ai/AiUiContext'
 import '../styles/args-page.css'
 
@@ -137,6 +139,7 @@ function readScratchOpen() {
  */
 export function ArgumentsPage() {
   const args = useArguments()
+  const { canEdit } = useAuth()
   const { setCtx } = useAiUi()
   const [expanded, setExpanded] = useState(readExpanded)
   const [scratchOpen, setScratchOpen] = useState(readScratchOpen)
@@ -257,17 +260,17 @@ export function ArgumentsPage() {
       ) : null}
 
       {!expanded ? <SyncBanner /> : null}
+      {!expanded ? <ConflictReview /> : null}
       {!expanded ? (
         <PracticeLog
           entries={args.practiceLog}
           side={args.side}
-          canEdit
+          canEdit={canEdit}
           onAdd={args.addPracticeEntry}
           onUpdate={args.updatePracticeEntry}
           onRemove={args.removePracticeEntry}
         />
       ) : null}
-
 
       <UiTabs value={args.side} onValueChange={args.setSide}>
         <UiTabsList>
@@ -426,7 +429,15 @@ function ArgsBoard({
                     className="icon-btn danger"
                     aria-label="Delete this draft"
                     title="Delete this draft"
-                    onClick={() => args.removeDraft(args.activeDraftId)}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Delete the draft "${args.activeDraft.name}"?`
+                        )
+                      ) {
+                        args.removeDraft(args.activeDraftId)
+                      }
+                    }}
                   >
                     <Trash2 size={15} />
                   </button>

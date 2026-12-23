@@ -1,5 +1,35 @@
 import { describe, expect, it } from 'vitest'
-import { mergeNotebookSnapshots } from './notebookMerge'
+import { dedupeNotebookTreeIds, mergeNotebookSnapshots } from './notebookMerge'
+
+describe('dedupeNotebookTreeIds', () => {
+  it('drops a later empty section that reuses another section id', () => {
+    const tree = [
+      {
+        id: 'grp-a',
+        kind: 'group',
+        name: 'Rebbuttal',
+        children: [{ id: 'sec-shared', kind: 'section', name: 'Rebuuttal for Respondent' }],
+      },
+      {
+        id: 'grp-b',
+        kind: 'group',
+        name: 'Arguments',
+        children: [
+          { id: 'sec-other', kind: 'section', name: 'Other Arguments' },
+          { id: 'sec-shared', kind: 'section', name: 'Other Arguments' },
+        ],
+      },
+    ]
+    const pages = {
+      'sec-shared': [{ id: 'pg-1', title: 'REbuttal', html: '<p>sole organ</p>' }],
+      'sec-other': [{ id: 'pg-2', title: 'Argument structure', html: '<p>x</p>' }],
+    }
+    const next = dedupeNotebookTreeIds(tree, pages)
+    const args = next.tree.find((n) => n.id === 'grp-b')
+    expect(args.children.map((c) => c.id)).toEqual(['sec-other'])
+    expect(next.pagesBySection['sec-shared'][0].title).toBe('REbuttal')
+  })
+})
 
 describe('mergeNotebookSnapshots', () => {
   it('keeps a local-only section that still has pages when remote wiped it', () => {

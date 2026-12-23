@@ -24,6 +24,7 @@ import {
 import { expandInstantCaseQuery, queryMentionsInstantCase } from '../data/caseAtBar'
 import { getCaseLibraryStore, useCaseLibrary } from '../hooks/useCaseLibrary'
 import { WORKSPACE_DOCS } from '../lib/workspaceDocs'
+import { isBrowserOffline } from '../lib/offlineCache'
 
 /** Turn locally matched note chunks into evidence cards Ask AI can show/open. */
 function evidenceFromClientNotes(notes) {
@@ -264,6 +265,23 @@ export function AiUiProvider({ children }) {
       setReply(null)
       // Keep the previous last-view in sessionStorage until the new reply
       // lands, so closing mid-request still restores the prior answer.
+
+      // Ask AI needs the API. Arguments / Notes / Cards still work offline.
+      if (isBrowserOffline()) {
+        const nextReply = {
+          grounding_status: 'abstained',
+          grounding_source: groundingSource,
+          model_tier: 'standard',
+          text:
+            'Ask AI needs Wi-Fi. Your Arguments, Notes, and flashcards still work offline on this device and will sync when you reconnect.',
+          grounding_notes: 'Offline - chat API unavailable.',
+          evidence: [],
+          notes_used: 0,
+        }
+        persistReply(nextReply, user_prompt)
+        setLoading(false)
+        return
+      }
 
       const historyForApi = memory.map((t) => ({
         role: t.role,

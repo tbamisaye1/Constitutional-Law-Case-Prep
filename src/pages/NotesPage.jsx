@@ -1,21 +1,40 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Maximize2, Minimize2 } from 'lucide-react'
+import {
+  Maximize2,
+  Minimize2,
+  PanelLeft,
+  PanelLeftClose,
+  PanelRight,
+  PanelRightClose,
+} from 'lucide-react'
 import { NoteEditor } from '../components/NoteEditor'
+import { NotesInterchangeMenu } from '../components/notebook/NotesInterchangeMenu'
 import { SectionTree } from '../components/notebook/SectionTree'
 import { PageList } from '../components/notebook/PageList'
 import { SyncBanner } from '../components/SyncBanner'
 import { useNotebook } from '../hooks/useNotebook'
-import { NOTEBOOK_META } from '../data/notebookSeed'
 import { findPage } from '../lib/pageTree'
 
 const EXPAND_KEY = 'case-prep-notes-expanded'
+const SECTIONS_KEY = 'case-prep-notes-show-sections'
+const PAGES_KEY = 'case-prep-notes-show-pages'
 
-function readExpanded() {
+function readFlag(key, fallback = true) {
   try {
-    return localStorage.getItem(EXPAND_KEY) === '1'
+    const raw = localStorage.getItem(key)
+    if (raw === null) return fallback
+    return raw === '1'
   } catch {
-    return false
+    return fallback
+  }
+}
+
+function writeFlag(key, value) {
+  try {
+    localStorage.setItem(key, value ? '1' : '0')
+  } catch {
+    /* ignore */
   }
 }
 
@@ -24,15 +43,16 @@ function readExpanded() {
  *   section groups/sections (react-arborist) | page list | TipTap canvas
  *
  * Expand hides Sections + Pages so the editor can use the full width.
- * Esc exits expand. Preference is remembered.
+ * Sections / Pages can also be hidden independently. Esc exits expand.
  *
  * Deep link: /notes?section=sec-articles&page=pg-article-…
- * (Articles → Send to Notes lands here.)
  */
 export function NotesPage() {
   const nb = useNotebook()
   const [params] = useSearchParams()
-  const [expanded, setExpanded] = useState(readExpanded)
+  const [expanded, setExpanded] = useState(() => readFlag(EXPAND_KEY, false))
+  const [showSections, setShowSections] = useState(() => readFlag(SECTIONS_KEY, true))
+  const [showPages, setShowPages] = useState(() => readFlag(PAGES_KEY, true))
   const sectionName = findSectionName(nb.tree, nb.sectionId)
 
   useEffect(() => {
@@ -48,12 +68,16 @@ export function NotesPage() {
   }, [params])
 
   useEffect(() => {
-    try {
-      localStorage.setItem(EXPAND_KEY, expanded ? '1' : '0')
-    } catch {
-      /* ignore */
-    }
+    writeFlag(EXPAND_KEY, expanded)
   }, [expanded])
+
+  useEffect(() => {
+    writeFlag(SECTIONS_KEY, showSections)
+  }, [showSections])
+
+  useEffect(() => {
+    writeFlag(PAGES_KEY, showPages)
+  }, [showPages])
 
   useEffect(() => {
     if (!expanded) return undefined
@@ -67,50 +91,45 @@ export function NotesPage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [expanded])
 
+  const shellClass = [
+    'onenote-shell',
+    expanded ? 'is-expanded' : '',
+    !expanded && !showSections ? 'hide-sections' : '',
+    !expanded && !showPages ? 'hide-pages' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+
   return (
     <section className={expanded ? 'workspace notes-onenote is-expanded' : 'workspace notes-onenote'}>
-      {!expanded ? (
-        <header className="workspace-head">
-          <div>
-            <h1>Notes</h1>
-            <p className="lede">
-              {NOTEBOOK_META.title}: section groups → sections → pages. Use Add subpage (or the
-              corner icon on a page) to nest under the current page; drag to reorder. Nested bullets
-              use Tab / Shift+Tab. The database is the durable copy; hard refresh reloads from there.
-              Use Backup now before competition for a JSON file on your machine too.
-            </p>
-          </div>
-        </header>
-      ) : null}
+      {!expanded ? <SyncBanner compact /> : null}
 
-      {!expanded ? <SyncBanner /> : null}
+      <div className={shellClass}>
+        {!expanded && showSections ? (
+          <SectionTree
+            tree={nb.tree}
+            setTree={nb.setTree}
+            selectedSectionId={nb.sectionId}
+            onSelectSection={nb.selectSection}
+            onAddGroup={nb.addSectionGroup}
+            onAddSection={nb.addSection}
+            onRenameNode={nb.renameTreeNode}
+            onDeleteNodes={nb.deleteTreeNodes}
+          />
+        ) : null}
 
-      <div className={expanded ? 'onenote-shell is-expanded' : 'onenote-shell'}>
-        {!expanded ? (
-          <>
-            <SectionTree
-              tree={nb.tree}
-              setTree={nb.setTree}
-              selectedSectionId={nb.sectionId}
-              onSelectSection={nb.selectSection}
-              onAddGroup={nb.addSectionGroup}
-              onAddSection={nb.addSection}
-              onRenameNode={nb.renameTreeNode}
-              onDeleteNodes={nb.deleteTreeNodes}
-            />
-
-            <PageList
-              pages={nb.pages}
-              activePageId={nb.pageId}
-              onSelectPage={nb.selectPage}
-              onAddPage={nb.addPage}
-              onAddSubpage={nb.addSubpage}
-              onPromotePage={nb.promotePageToMain}
-              onDeletePage={nb.deletePage}
-              onMovePages={nb.reorderPages}
-              sectionName={sectionName}
-            />
-          </>
+        {!expanded && showPages ? (
+          <PageList
+            pages={nb.pages}
+            activePageId={nb.pageId}
+            onSelectPage={nb.selectPage}
+            onAddPage={nb.addPage}
+            onAddSubpage={nb.addSubpage}
+            onPromotePage={nb.promotePageToMain}
+            onDeletePage={nb.deletePage}
+            onMovePages={nb.reorderPages}
+            sectionName={sectionName}
+          />
         ) : null}
 
         <div className="onenote-canvas">
@@ -125,16 +144,42 @@ export function NotesPage() {
                 />
                 <div className="notes-canvas-actions">
                   {!expanded ? (
-                    <button
-                      type="button"
-                      className="btn-soft notes-add-subpage"
-                      onClick={() => nb.addSubpage(nb.pageId)}
-                      title="Add a subpage under this page"
-                    >
-                      <span aria-hidden>↳</span> Add subpage
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="btn-soft notes-add-subpage"
+                        onClick={() => nb.addSubpage(nb.pageId)}
+                        title="Add a subpage under this page"
+                      >
+                        <span aria-hidden>↳</span> Add subpage
+                      </button>
+                      <NotesInterchangeMenu nb={nb} sectionName={sectionName} />
+                      <button
+                        type="button"
+                        className="btn-soft"
+                        onClick={() => setShowSections((v) => !v)}
+                        aria-label={showSections ? 'Hide sections' : 'Show sections'}
+                        title={showSections ? 'Hide sections sidebar' : 'Show sections sidebar'}
+                      >
+                        {showSections ? <PanelLeftClose size={15} /> : <PanelLeft size={15} />}
+                        Sections
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-soft"
+                        onClick={() => setShowPages((v) => !v)}
+                        aria-label={showPages ? 'Hide pages' : 'Show pages'}
+                        title={showPages ? 'Hide pages list' : 'Show pages list'}
+                      >
+                        {showPages ? <PanelRightClose size={15} /> : <PanelRight size={15} />}
+                        Pages
+                      </button>
+                    </>
                   ) : (
-                    <span className="mono notes-expand-hint">{sectionName}</span>
+                    <>
+                      <NotesInterchangeMenu nb={nb} sectionName={sectionName} />
+                      <span className="mono notes-expand-hint">{sectionName}</span>
+                    </>
                   )}
                   <button
                     type="button"
@@ -143,8 +188,8 @@ export function NotesPage() {
                     aria-label={expanded ? 'Exit expanded notes' : 'Expand notes page'}
                     title={
                       expanded
-                        ? 'Exit expanded view (Esc) · show Sections and Pages again'
-                        : 'Expand this page · hide Sections and Pages'
+                        ? 'Exit expanded view (Esc) · show side panes again'
+                        : 'Focus writing · hide Sections and Pages'
                     }
                   >
                     {expanded ? (
@@ -178,11 +223,11 @@ export function NotesPage() {
 }
 
 function findSectionName(tree, id) {
-  for (const n of tree) {
+  for (const n of tree || []) {
     if (n.id === id) return n.name
-    if (n.children) {
-      const hit = n.children.find((c) => c.id === id)
-      if (hit) return hit.name
+    if (n.children?.length) {
+      const hit = findSectionName(n.children, id)
+      if (hit !== 'Pages') return hit
     }
   }
   return 'Pages'

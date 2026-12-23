@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mergeArgumentsBoards, mergeScalar } from './argumentsMerge'
+import { isTypingProgress, mergeArgumentsBoards, mergeScalar } from './argumentsMerge'
 
 function board(petDrafts, extra = {}) {
   return {
@@ -56,6 +56,48 @@ describe('mergeScalar', () => {
   })
   it('treats empty, null and undefined as the same', () => {
     expect(mergeScalar('', undefined, null).conflict).toBe(false)
+  })
+  it('auto-resolves mid-type title edits without a conflict', () => {
+    expect(
+      mergeScalar('Congress', 'Congressoina', 'Congressional', {
+        resolveTypingProgress: true,
+      })
+    ).toEqual({ value: 'Congressional', conflict: false })
+    expect(
+      mergeScalar('Congress', 'Congressional authority', 'Congressional', {
+        resolveTypingProgress: true,
+      })
+    ).toEqual({ value: 'Congressional authority', conflict: false })
+  })
+
+  it('does not conflict when notes differ only in HTML / nbsp', () => {
+    expect(
+      mergeScalar(
+        '<p>Hello</p>',
+        '<p>Hello world</p>',
+        '<p>Hello&nbsp;world</p><p></p>',
+        { comparePlainText: true }
+      )
+    ).toEqual({ value: '<p>Hello&nbsp;world</p><p></p>', conflict: false })
+  })
+})
+
+describe('title merge while typing', () => {
+  it('does not open Conflicting changes for a prong title mid-keystroke', () => {
+    const base = clone(BASE)
+    prong(base, 'p1').title =
+      'President has authority under article II and Congress'
+    const local = clone(base)
+    prong(local, 'p1').title =
+      'President has authority under article II and Congressoina'
+    const remote = clone(base)
+    prong(remote, 'p1').title =
+      'President has authority under article II and Congressional'
+    const { board: out, conflicts } = mergeArgumentsBoards(base, local, remote)
+    expect(prong(out, 'p1').title).toBe(
+      'President has authority under article II and Congressional'
+    )
+    expect(conflicts).toHaveLength(0)
   })
 })
 
@@ -207,6 +249,22 @@ describe('mergeArgumentsBoards', () => {
     const { board: out } = mergeArgumentsBoards(BASE, local, remote)
     expect(out.activeDraftBySide.petitioner).toBe('d2')
     expect(out.draftsBySide.petitioner.map((d) => d.id)).toEqual(['d1', 'd2'])
+  })
+
+  it('keeps an intentional Delete of a New draft that already synced', () => {
+    const newbie = {
+      id: 'draft-new',
+      name: 'New draft',
+      notes: '<h2>New draft</h2><p>Scratch structure for this side.</p>',
+      sections: [{ id: 'sN', title: 'Opening theme', notes: '', prongs: [] }],
+    }
+    const base = board([clone(BASE).draftsBySide.petitioner[0], newbie])
+    const local = board([clone(BASE).draftsBySide.petitioner[0]])
+    local.removedDraftIdsBySide = { petitioner: ['draft-new'], respondent: [] }
+    const remote = clone(base)
+    const { board: out } = mergeArgumentsBoards(base, local, remote)
+    expect(out.draftsBySide.petitioner.map((d) => d.id)).not.toContain('draft-new')
+    expect(out.removedDraftIdsBySide.petitioner).toContain('draft-new')
   })
 
   it('rescues a contentful draft a stale tab dropped while keeping empty stubs deletable', () => {

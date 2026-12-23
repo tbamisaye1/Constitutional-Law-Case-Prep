@@ -36,6 +36,11 @@ function withPreviews(nodes) {
   }))
 }
 
+/** Section/group/page ids must be unique; Date.now() alone can collide in the same ms. */
+function newNotebookId(prefix) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+}
+
 /**
  * OneNote-shaped notebook: section-group tree + nestable pages.
  * Saves in this browser immediately and mirrors into workspace sync so the
@@ -136,7 +141,7 @@ export function useNotebook() {
    */
   const addPage = useCallback(() => {
     if (!sectionId) return
-    const id = `pg-${Date.now()}`
+    const id = newNotebookId('pg')
     const page = { id, title: 'Untitled page', html: '<p></p>' }
     const afterId = activePage?.id || null
     setPagesBySection((prev) => ({
@@ -145,6 +150,49 @@ export function useNotebook() {
     }))
     setPageId(id)
   }, [sectionId, activePage])
+
+  /**
+   * Import one or more pages under the current section.
+   * replaceActive=true writes into the open page (and creates extras after it).
+   */
+  const importPagesIntoSection = useCallback(
+    (pages, { replaceActive = false } = {}) => {
+      if (!sectionId || !pages?.length) return
+      const prepared = pages.map((p, i) => ({
+        id: newNotebookId('pg'),
+        title: (p.title || `Imported ${i + 1}`).trim() || `Imported ${i + 1}`,
+        html: p.html || '<p></p>',
+      }))
+
+      if (replaceActive && activePage?.id) {
+        const [first, ...rest] = prepared
+        setPagesBySection((prev) => {
+          let list = mapPages(prev[sectionId] || [], (p) =>
+            p.id === activePage.id ? { ...p, title: first.title, html: first.html } : p
+          )
+          let afterId = activePage.id
+          for (const page of rest) {
+            list = insertAfter(list, afterId, page)
+            afterId = page.id
+          }
+          return { ...prev, [sectionId]: list }
+        })
+        return
+      }
+
+      setPagesBySection((prev) => {
+        let list = prev[sectionId] || []
+        let afterId = activePage?.id || null
+        for (const page of prepared) {
+          list = insertAfter(list, afterId, page)
+          afterId = page.id
+        }
+        return { ...prev, [sectionId]: list }
+      })
+      setPageId(prepared[0].id)
+    },
+    [sectionId, activePage]
+  )
 
   /**
    * Add a subpage under parentId (or under the active page when omitted).
@@ -158,7 +206,7 @@ export function useNotebook() {
         addPage()
         return
       }
-      const id = `pg-${Date.now()}`
+      const id = newNotebookId('pg')
       const page = { id, title: 'Untitled subpage', html: '<p></p>' }
       setPagesBySection((prev) => ({
         ...prev,
@@ -224,7 +272,7 @@ export function useNotebook() {
   )
 
   const addSection = useCallback((parentGroupId) => {
-    const id = `sec-${Date.now()}`
+    const id = newNotebookId('sec')
     const color = SECTION_COLORS[Math.floor(Math.random() * SECTION_COLORS.length)]
     const section = { id, name: 'New section', kind: 'section', color }
 
@@ -243,7 +291,7 @@ export function useNotebook() {
   }, [])
 
   const addSectionGroup = useCallback(() => {
-    const id = `grp-${Date.now()}`
+    const id = newNotebookId('grp')
     setTree((prev) => [...prev, { id, name: 'New section group', kind: 'group', children: [] }])
   }, [])
 
@@ -288,6 +336,7 @@ export function useNotebook() {
     updatePageHtml,
     renamePage,
     addPage,
+    importPagesIntoSection,
     addSubpage,
     deletePage,
     reorderPages,

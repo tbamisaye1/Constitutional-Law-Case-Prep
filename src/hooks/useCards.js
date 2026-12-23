@@ -1,15 +1,44 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { blankCard, SEED_CARDS } from '../data/cardsSeed'
-import { onPageHide, readJson } from '../lib/persist'
+import { onPageHide, readJson, writeJson } from '../lib/persist'
 import { saveWorkspaceDoc, WORKSPACE_DOCS } from '../lib/workspaceDocs'
 
 const KEY = 'case-prep-cards-v1'
 
+/**
+ * ChatGPT / edit sessions sometimes concatenated the new Article II deck onto
+ * the old Katz/Carpenter set (170 + 266 = 436). Keep only a2-* when both
+ * families are present so drill shows one coherent deck.
+ */
+function normalizeCards(cards) {
+  if (!Array.isArray(cards) || cards.length === 0) return cards
+  const articleIi = cards.filter((c) => String(c?.id || '').startsWith('a2-'))
+  const legacy = cards.length - articleIi.length
+  if (articleIi.length > 0 && legacy > 0) {
+    return articleIi
+      .slice()
+      .sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }))
+  }
+  return cards
+}
+
 function load() {
   const saved = readJson(KEY, null)
-  if (Array.isArray(saved?.cards)) return saved.cards
-  if (Array.isArray(saved)) return saved
-  return structuredClone(SEED_CARDS)
+  let cards = null
+  if (Array.isArray(saved?.cards)) cards = saved.cards
+  else if (Array.isArray(saved)) cards = saved
+  else return structuredClone(SEED_CARDS)
+
+  const next = normalizeCards(cards)
+  // Persist the cleaned deck so the next sync pushes 170, not 436.
+  if (next !== cards) {
+    try {
+      writeJson(KEY, next)
+    } catch {
+      /* quota */
+    }
+  }
+  return next
 }
 
 export function useCards() {
@@ -35,7 +64,11 @@ export function useCards() {
   }, [cards])
 
   useEffect(
-    () => onPageHide(() => saveWorkspaceDoc('cards', { cards }, { immediate: true })),
+    () =>
+      onPageHide(() => {
+        if (applyingRemote.current) return
+        saveWorkspaceDoc('cards', { cards }, { immediate: true })
+      }),
     [cards]
   )
 
@@ -44,7 +77,7 @@ export function useCards() {
       const next = event?.detail
       if (!Array.isArray(next?.cards)) return
       applyingRemote.current = true
-      setCards(next.cards)
+      setCards(normalizeCards(next.cards))
     }
     window.addEventListener(WORKSPACE_DOCS.cards.event, onHydrate)
     return () => window.removeEventListener(WORKSPACE_DOCS.cards.event, onHydrate)

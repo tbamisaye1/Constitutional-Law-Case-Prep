@@ -102,4 +102,25 @@ describe('describeSyncStatus', () => {
       describeSyncStatus({ status: 'error', error: 'network down', pending: 0 }).text
     ).toContain('Database unreachable')
   })
+
+  it('says offline when the browser has no network or booted from cache', () => {
+    const offline = describeSyncStatus({
+      status: 'error',
+      browserOffline: true,
+      pending: 2,
+      pendingArguments: true,
+      lastSyncedAt: Date.now(),
+    })
+    expect(offline.tone).toBe('warn')
+    expect(offline.text.toLowerCase()).toContain('offline')
+    expect(offline.text.toLowerCase()).toContain('queued')
+
+    const fromCache = describeSyncStatus({
+      status: 'error',
+      bootedFromCache: true,
+      error: 'Database unreachable - opening this device\'s last copy.',
+      pending: 0,
+    })
+    expect(fromCache.text.toLowerCase()).toContain('last copy')
+  })
 })
