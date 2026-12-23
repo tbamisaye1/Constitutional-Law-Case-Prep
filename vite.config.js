@@ -10,13 +10,8 @@ export default defineConfig({
     VitePWA({
       // After deploy, the next online visit installs the new SW; no click prompt.
       registerType: 'autoUpdate',
-      includeAssets: [
-        'icons/favicon-32.png',
-        'icons/apple-touch-icon.png',
-        'icons/icon-192.png',
-        'icons/icon-512.png',
-        'manifest.webmanifest',
-      ],
+      // No includeAssets: globPatterns already covers icons and the manifest. Listing
+      // them twice gave conflicting revisions, which stopped the worker caching anything.
       manifest: {
         name: 'Case Prep · YUMC',
         short_name: 'Case Prep',
@@ -54,7 +49,7 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         // Main bundle is ~2.2 MB; default 2 MiB would skip it and break offline.
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest,woff2}'],
+        globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webmanifest,woff2}'],
         runtimeCaching: [
           // Never serve stale API/sync from the SW. localStorage is the offline store.
           {

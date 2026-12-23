@@ -41,6 +41,7 @@ function ShellBody({ children }) {
         matterTitle="Bronner"
         season={MATTER.season}
         railOpen={railOpen}
+        workspaceReady={workspaceReady}
         onToggleRail={() => setRailOpen((v) => !v)}
         onSearchClick={() => setCmdOpen(true)}
       />

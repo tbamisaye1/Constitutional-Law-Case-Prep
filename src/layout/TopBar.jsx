@@ -1,13 +1,18 @@
-import { Lock, LogOut, PanelLeft, Search } from 'lucide-react'
+import { useCallback, useState } from 'react'
+import { BookDown, Lock, LogOut, PanelLeft, Search } from 'lucide-react'
+import { ExportDialog } from '../components/ExportDialog'
 import { useAuth } from '../auth/AuthContext'
 
 /**
  * Sticky chrome. Icons from Lucide (https://github.com/lucide-icons/lucide).
  */
-export function TopBar({ matterTitle, season, onSearchClick, onToggleRail, railOpen }) {
+export function TopBar({ matterTitle, season, onSearchClick, onToggleRail, railOpen, workspaceReady }) {
   const { ready, lockEnabled, canEdit, setLoginOpen, logout } = useAuth()
+  const [exportOpen, setExportOpen] = useState(false)
+  const closeExport = useCallback(() => setExportOpen(false), [])
 
   return (
+    <>
     <header className="topbar">
       <button
         type="button"
@@ -31,6 +36,18 @@ export function TopBar({ matterTitle, season, onSearchClick, onToggleRail, railO
         <span className="search-lbl">Search</span>
         <kbd>⌘K</kbd>
       </button>
+      {workspaceReady ? (
+        <button
+          type="button"
+          className="btn-ghost topbar-auth"
+          aria-label="Export for offline reading"
+          title="Export for offline reading"
+          onClick={() => setExportOpen(true)}
+        >
+          <BookDown size={14} strokeWidth={1.75} />
+          <span className="export-lbl">Export</span>
+        </button>
+      ) : null}
       {ready && lockEnabled ? (
         canEdit ? (
           <button
@@ -55,5 +72,7 @@ export function TopBar({ matterTitle, season, onSearchClick, onToggleRail, railO
         )
       ) : null}
     </header>
+    <ExportDialog open={exportOpen} onClose={closeExport} />
+    </>
   )
 }

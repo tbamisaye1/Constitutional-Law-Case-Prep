@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Document, Page, pdfjs } from 'react-pdf'
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import {
   Bookmark,
   BookmarkCheck,
@@ -38,7 +39,8 @@ import {
   normalizeHighlightColor,
 } from '../../lib/highlightColors'
 
-pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`
+// Served by the app itself (not a CDN) so opinions open with no Wi-Fi.
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
 /**
  * PDF reader with text-select → highlight note, page jump, and in-document search.
